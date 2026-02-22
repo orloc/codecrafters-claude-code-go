@@ -2,14 +2,12 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
-	"github.com/openai/openai-go/v3/shared"
 )
 
 func main() {
@@ -21,74 +19,68 @@ func main() {
 		panic("Prompt must not be empty")
 	}
 
+	client := newClient()
+	messages := []openai.ChatCompletionMessageParamUnion{
+		{
+			OfUser: &openai.ChatCompletionUserMessageParam{
+				Content: openai.ChatCompletionUserMessageParamContentUnion{
+					OfString: openai.String(prompt),
+				},
+			},
+		},
+	}
+
+	for {
+		resp, err := client.Chat.Completions.New(context.Background(),
+			openai.ChatCompletionNewParams{
+				Model:    "anthropic/claude-haiku-4.5",
+				Messages: messages,
+				Tools:    ToolSpecs(),
+			},
+		)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
+		if len(resp.Choices) == 0 {
+			panic("No choices in response")
+		}
+
+		msg := resp.Choices[0].Message
+		messages = append(messages, msg.ToParam())
+
+		if len(msg.ToolCalls) == 0 {
+			fmt.Print(msg.Content)
+			break
+		}
+
+		for _, toolCall := range msg.ToolCalls {
+			result := executeToolCall(toolCall)
+			messages = append(messages, openai.ToolMessage(result, toolCall.ID))
+		}
+	}
+}
+
+func executeToolCall(toolCall openai.ChatCompletionMessageToolCallUnion) string {
+	tool, ok := AllTools[toolCall.Function.Name]
+	if !ok {
+		return fmt.Sprintf("unknown tool: %s", toolCall.Function.Name)
+	}
+	result, err := tool.Execute(toolCall.Function.Arguments)
+	if err != nil {
+		return fmt.Sprintf("error: %v", err)
+	}
+	return result
+}
+
+func newClient() openai.Client {
 	apiKey := os.Getenv("OPENROUTER_API_KEY")
 	baseUrl := os.Getenv("OPENROUTER_BASE_URL")
 	if baseUrl == "" {
 		baseUrl = "https://openrouter.ai/api/v1"
 	}
-
 	if apiKey == "" {
 		panic("Env variable OPENROUTER_API_KEY not found")
 	}
-
-	client := openai.NewClient(option.WithAPIKey(apiKey), option.WithBaseURL(baseUrl))
-	resp, err := client.Chat.Completions.New(context.Background(),
-		openai.ChatCompletionNewParams{
-			Model: "anthropic/claude-haiku-4.5",
-			Messages: []openai.ChatCompletionMessageParamUnion{
-				{
-					OfUser: &openai.ChatCompletionUserMessageParam{
-						Content: openai.ChatCompletionUserMessageParamContentUnion{
-							OfString: openai.String(prompt),
-						},
-					},
-				},
-			},
-			Tools: []openai.ChatCompletionToolUnionParam{
-				openai.ChatCompletionFunctionTool(shared.FunctionDefinitionParam{
-					Name:        "read_file",
-					Description: openai.String("Read and return the contents of a file"),
-					Parameters: shared.FunctionParameters{
-						"type": "object",
-						"properties": map[string]interface{}{
-							"file_path": map[string]interface{}{
-								"type":        "string",
-								"description": "The path to the file to read",
-							},
-						},
-						"required": []string{"file_path"},
-					},
-				}),
-			},
-		},
-	)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		os.Exit(1)
-	}
-	if len(resp.Choices) == 0 {
-		panic("No choices in response")
-	}
-
-	msg := resp.Choices[0].Message
-	if len(msg.ToolCalls) > 0 {
-		toolCall := msg.ToolCalls[0]
-		if toolCall.Function.Name == "read_file" {
-			var args struct {
-				FilePath string `json:"file_path"`
-			}
-			if err := json.Unmarshal([]byte(toolCall.Function.Arguments), &args); err != nil {
-				fmt.Fprintf(os.Stderr, "error parsing arguments: %v\n", err)
-				os.Exit(1)
-			}
-			content, err := os.ReadFile(args.FilePath)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "error reading file: %v\n", err)
-				os.Exit(1)
-			}
-			fmt.Print(string(content))
-		}
-	} else {
-		fmt.Print(msg.Content)
-	}
+	return openai.NewClient(option.WithAPIKey(apiKey), option.WithBaseURL(baseUrl))
 }
