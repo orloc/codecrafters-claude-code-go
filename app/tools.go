@@ -15,7 +15,8 @@ type Tool struct {
 }
 
 var AllTools = map[string]Tool{
-	"read_file": ReadFile,
+	"read_file":  ReadFile,
+	"write_file": WriteFile,
 }
 
 func ToolSpecs() []openai.ChatCompletionToolUnionParam {
@@ -53,5 +54,39 @@ var ReadFile = Tool{
 			return "", fmt.Errorf("reading file: %w", err)
 		}
 		return string(content), nil
+	},
+}
+
+var WriteFile = Tool{
+	Spec: openai.ChatCompletionFunctionTool(shared.FunctionDefinitionParam{
+		Name:        "write_file",
+		Description: openai.String("Write content to a file"),
+		Parameters: shared.FunctionParameters{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"file_path": map[string]interface{}{
+					"type":        "string",
+					"description": "The path of the file to write to",
+				},
+				"content": map[string]interface{}{
+					"type":        "string",
+					"description": "The content to write to the file",
+				},
+			},
+			"required": []string{"file_path", "content"},
+		},
+	}),
+	Execute: func(argsJSON string) (string, error) {
+		var args struct {
+			FilePath string `json:"file_path"`
+			Content  string `json:"content"`
+		}
+		if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
+			return "", fmt.Errorf("parsing arguments: %w", err)
+		}
+		if err := os.WriteFile(args.FilePath, []byte(args.Content), 0644); err != nil {
+			return "", fmt.Errorf("writing file: %w", err)
+		}
+		return fmt.Sprintf("Successfully wrote to %s", args.FilePath), nil
 	},
 }
