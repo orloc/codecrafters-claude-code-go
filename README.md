@@ -1,34 +1,45 @@
-[![progress-banner](https://backend.codecrafters.io/progress/claude-code/fa91cb68-7861-41e5-922f-3c1f2afdfe96)](https://app.codecrafters.io/users/codecrafters-bot?r=2qF)
+# claude-code-go - An LLM Coding Assistant in Go
 
-This is a starting point for Go solutions to the
-["Build Your own Claude Code" Challenge](https://codecrafters.io/challenges/claude-code).
+An LLM-powered coding assistant built from scratch in Go as part of the [CodeCrafters "Build Your Own Claude Code"](https://codecrafters.io/challenges/claude-code) challenge. Uses the OpenAI-compatible API via OpenRouter to call Anthropic's Claude, with an agent loop and tool calling.
 
-Claude Code is an AI coding assistant that uses Large Language Models (LLMs) to
-understand code and perform actions through tool calls. In this challenge,
-you'll build your own Claude Code from scratch by implementing an LLM-powered
-coding assistant.
+## Features
 
-Along the way you'll learn about HTTP RESTful APIs, OpenAI-compatible tool
-calling, agent loop, and how to integrate multiple tools into an AI assistant.
+- **Agent loop**: iterative LLM conversation with automatic tool dispatch until task completion
+- **Read tool**: read file contents and return them to the model
+- **Write tool**: create or overwrite files
+- **Bash tool**: execute shell commands, capturing stdout and stderr
 
-**Note**: If you're viewing this repo on GitHub, head over to
-[codecrafters.io](https://codecrafters.io) to try the challenge.
+## Architecture
 
-# Passing the first stage
-
-The entry point for your `claude-code` implementation is in `app/main.go`. Study
-and uncomment the relevant code, and submit to pass the first stage:
-
-```sh
-codecrafters submit
+```
+app/main.go      entry point, arg parsing, client setup, agent loop
+app/tools.go     Tool type, tool registry, tool definitions (read, write, bash)
 ```
 
-# Stage 2 & beyond
+### Key design decisions
 
-Note: This section is for stages 2 and beyond.
+- **`Tool` struct**: pairs an OpenAI function spec with an `Execute` func, keeping definition and implementation together
+- **`AllTools` registry**: map-based lookup by name for dispatch; `ToolSpecs()` collects specs for the API request
+- **Error recovery**: tool execution errors are returned as strings to the LLM rather than crashing, allowing the model to adapt
 
-1. Ensure you have `go (1.25)` installed locally.
-2. Run `./your_program.sh` to run your program, which is implemented in
-   `app/main.go`.
-3. Run `codecrafters submit` to submit your solution to CodeCrafters. Test
-   output will be streamed to your terminal.
+## Usage
+
+```sh
+export OPENROUTER_API_KEY=your_key
+./your_program.sh -p "your prompt here"
+```
+
+Optionally override the API endpoint:
+
+```sh
+export OPENROUTER_BASE_URL=http://localhost:8080
+```
+
+## Requirements
+
+- Go 1.25+
+- [github.com/openai/openai-go/v3](https://github.com/openai/openai-go) (OpenAI-compatible SDK)
+
+## License
+
+MIT License. See [LICENSE](LICENSE) for details.
