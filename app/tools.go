@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/shared"
@@ -17,6 +18,7 @@ type Tool struct {
 var AllTools = map[string]Tool{
 	"read_file":  ReadFile,
 	"write_file": WriteFile,
+	"bash":       BashTool,
 }
 
 func ToolSpecs() []openai.ChatCompletionToolUnionParam {
@@ -88,5 +90,36 @@ var WriteFile = Tool{
 			return "", fmt.Errorf("writing file: %w", err)
 		}
 		return fmt.Sprintf("Successfully wrote to %s", args.FilePath), nil
+	},
+}
+
+var BashTool = Tool{
+	Spec: openai.ChatCompletionFunctionTool(shared.FunctionDefinitionParam{
+		Name:        "bash",
+		Description: openai.String("Execute a bash command and return its output"),
+		Parameters: shared.FunctionParameters{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"command": map[string]interface{}{
+					"type":        "string",
+					"description": "The bash command to execute",
+				},
+			},
+			"required": []string{"command"},
+		},
+	}),
+	Execute: func(argsJSON string) (string, error) {
+		var args struct {
+			Command string `json:"command"`
+		}
+		if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
+			return "", fmt.Errorf("parsing arguments: %w", err)
+		}
+		cmd := exec.Command("bash", "-c", args.Command)
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			return fmt.Sprintf("%s\nexit status: %v", string(output), err), nil
+		}
+		return string(output), nil
 	},
 }
